@@ -1,6 +1,6 @@
 const { request } = require('./_http')
 
-async function translate({ text, sourceLang, targetLang, glossary, signal }) {
+async function translate({ text, sourceLang, targetLang, glossary, hint, signal }) {
   const apiKey = process.env.GLM_API_KEY
   if (!apiKey) throw new Error('GLM_API_KEY not set')
 
@@ -12,12 +12,20 @@ async function translate({ text, sourceLang, targetLang, glossary, signal }) {
   const sourceName = langName[sourceLang] || sourceLang
   const targetName = langName[targetLang] || targetLang
 
+  const hintLine =
+    hint === 'mermaid'
+      ? 'This input is Mermaid diagram code. Translate ONLY human-readable labels/titles/node text. Preserve every keyword, arrow, bracket, color, and identifier exactly.'
+      : hint === 'plantuml'
+      ? 'This input is PlantUML code. Translate ONLY labels/titles. Preserve all keywords/arrows/identifiers exactly.'
+      : ''
+
   const system = [
     `You are a professional bilingual translator for technical blog posts.`,
     `Translate from ${sourceName} to ${targetName}.`,
     `Preserve markdown, code, URLs, technical terms exactly.`,
     `Match the original tone.`,
     preserveList ? `Always keep these terms verbatim: ${preserveList}.` : '',
+    hintLine,
     `Output ONLY the translation. No commentary.`
   ]
     .filter(Boolean)

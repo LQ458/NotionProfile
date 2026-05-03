@@ -1,20 +1,16 @@
 const path = require('path')
 const fs = require('fs')
+const pLimit = require('p-limit').default || require('p-limit')
 
 const notion = require('./notion-client')
 const { sha256OfBlocks } = require('./state')
-const { translateBlock, richTextToString } = require('./block-mapper')
+const { translateBlock } = require('./block-mapper')
 const { getProvider } = require('./providers')
+const { envIds, langFromDb, dbForLang, flipLang, mapSelect, mapMultiSelect } = require('./config')
 
 const GLOSSARY = JSON.parse(
   fs.readFileSync(path.join(__dirname, 'glossary.json'), 'utf8')
 )
-
-function flipLang(lang) {
-  if (lang === 'zh-CN') return 'en-US'
-  if (lang === 'en-US') return 'zh-CN'
-  throw new Error(`Unsupported lang: ${lang}`)
-}
 
 function buildBudget() {
   const cap = parseInt(process.env.TRANSLATOR_BUDGET_TOKENS_PER_RUN || '500000', 10)
@@ -45,21 +41,28 @@ async function translateOnePage(pageId, opts = {}) {
 
   log(`[fetch] page ${pageId}`)
   const page = await notion.fetchPage(pageId)
-  const blocks = await notion.fetchAllBlocks(pageId)
-
-  const sourceLang = notion.getProp(page, 'lang', 'select')
+  const sourceDbId = page.parent?.database_id
+  if (!sourceDbId) throw new Error(`Page ${pageId} has no database parent`)
+  const sourceLang = langFromDb(sourceDbId)
   if (!sourceLang) {
-    throw new Error(`Page ${pageId} has no lang property — set it (zh-CN or en-US) first.`)
+    throw new Error(`Page ${pageId} belongs to DB ${sourceDbId} which is neither NOTION_DB_EN_ID nor NOTION_DB_ZH_ID`)
   }
   const targetLang = flipLang(sourceLang)
+  const targetDbId = dbForLang(targetLang)
 
+  const blocks = await notion.fetchAllBlocks(pageId)
   const sourceTitle = notion.getProp(page, 'title', 'title') || ''
   const sourceSummary = notion.getProp(page, 'summary', 'rich_text') || ''
   const sourceSlug = notion.getProp(page, 'slug', 'rich_text') || ''
+  const sourceCategory = notion.getProp(page, 'category', 'select')
+  const sourceTags = notion.getProp(page, 'tags', 'multi_select') || []
   const pairedWith = notion.getProp(page, 'paired_with', 'rich_text') || ''
+  const status = notion.getProp(page, 'status', 'select') || 'Draft'
+  const type = notion.getProp(page, 'type', 'select') || 'Post'
+  const date = notion.getProp(page, 'date', 'date')
 
   const currentHash = sha256OfBlocks(blocks)
-  log(`[hash] ${currentHash.slice(0, 12)}…  (sourceLang=${sourceLang} → ${targetLang})`)
+  log(`[hash] ${currentHash.slice(0, 12)}…  (${sourceLang} → ${targetLang})`)
 
   let targetPageId = pairedWith || null
   let targetExisting = null
@@ -84,16 +87,27 @@ async function translateOnePage(pageId, opts = {}) {
     }
   }
 
-  async function translateText(text) {
+  async function translateText(text, opts = {}) {
     if (!text || !text.trim()) return { text }
+    if (dryRun) return { text } // skip API calls in dry-run
     const result = await provider.translate({
       text,
       sourceLang,
       targetLang,
-      glossary: GLOSSARY
+      glossary: GLOSSARY,
+      hint: opts.hint
     })
     budget.add(result.inputTokens || 0, result.outputTokens || 0)
     return result
+  }
+
+  if (dryRun) {
+    const blockCount = blocks.length
+    console.log(`[dry-run] ${pageId} (${sourceLang} → ${targetLang})`)
+    console.log(`  title:  ${sourceTitle}`)
+    console.log(`  blocks: ${blockCount}`)
+    console.log(`  target: ${targetPageId ? `update ${targetPageId}` : `create in DB ${targetDbId}`}`)
+    return { dryRun: true, blocks: blockCount }
   }
 
   const translatedTitle = sourceTitle.trim()
@@ -103,44 +117,49 @@ async function translateOnePage(pageId, opts = {}) {
     ? (await translateText(sourceSummary)).text
     : sourceSummary
 
-  log(`[translate] title="${translatedTitle.slice(0, 60)}…"`)
+  log(`[translate] title="${translatedTitle.slice(0, 60)}"`)
 
-  const newBlocks = []
-  for (const b of blocks) {
-    const out = await translateBlock(b, { translateText })
-    if (out) newBlocks.push(out)
+  const concurrency = parseInt(process.env.TRANSLATOR_CONCURRENCY || '5', 10)
+  const limit = pLimit(concurrency)
+  const t0 = Date.now()
+  const translated = await Promise.all(
+    blocks.map(b => limit(() => translateBlock(b, { translateText })))
+  )
+  const newBlocks = translated.filter(Boolean)
+  log(`[translate] ${newBlocks.length} blocks in ${((Date.now() - t0) / 1000).toFixed(1)}s (concurrency=${concurrency})`)
+
+  const mappedCategory = mapSelect('category', sourceCategory, sourceLang)
+  const mappedTagsResult = mapMultiSelect('tags', sourceTags, sourceLang)
+  const mappedTags = mappedTagsResult.mapped || []
+  if (mappedTagsResult.dropped?.length) {
+    log(`[warn] no mapping for tags: ${mappedTagsResult.dropped.join(', ')}`)
   }
-
-  const targetSlug = sourceSlug ? `${sourceSlug}` : ''
-  const tags = notion.getProp(page, 'tags', 'multi_select') || []
-  const category = notion.getProp(page, 'category', 'select')
-  const type = notion.getProp(page, 'type', 'select') || 'Post'
-  const status = notion.getProp(page, 'status', 'select') || 'Draft'
-  const date = notion.getProp(page, 'date', 'date')
+  if (sourceCategory && !mappedCategory) {
+    log(`[warn] no mapping for category: ${sourceCategory}`)
+  }
 
   const props = {
     title: { title: [{ type: 'text', text: { content: translatedTitle } }] },
     summary: { rich_text: [{ type: 'text', text: { content: translatedSummary } }] },
-    lang: { select: { name: targetLang } },
     paired_with: { rich_text: [{ type: 'text', text: { content: pageId } }] },
     source_hash: { rich_text: [{ type: 'text', text: { content: currentHash } }] },
     type: { select: { name: type } },
     status: { select: { name: status } }
   }
-  if (category) props.category = { select: { name: category } }
-  if (tags.length) props.tags = { multi_select: tags.map(name => ({ name })) }
-  if (targetSlug) props.slug = { rich_text: [{ type: 'text', text: { content: targetSlug } }] }
+  if (mappedCategory) props.category = { select: { name: mappedCategory } }
+  if (mappedTags.length) props.tags = { multi_select: mappedTags.map(name => ({ name })) }
+  if (sourceSlug) props.slug = { rich_text: [{ type: 'text', text: { content: sourceSlug } }] }
   if (date && date.start) {
     props.date = { date: { start: date.start, end: date.end || null } }
   }
 
-  if (dryRun) {
-    console.log(`[dry-run] would write target page (${targetPageId ? 'update' : 'create'})`)
-    console.log(`  title: ${translatedTitle}`)
-    console.log(`  blocks: ${newBlocks.length}`)
-    console.log(`  budget so far:`, budget.summary())
-    return { dryRun: true, blocks: newBlocks.length, budget: budget.summary() }
-  }
+  // Notion rejects internally-stored file covers/icons on create — only allow
+  // external URLs or emoji. file/file_upload types are skipped.
+  const safeCover = page.cover?.type === 'external' ? page.cover : undefined
+  const safeIcon =
+    page.icon?.type === 'emoji' || page.icon?.type === 'external'
+      ? page.icon
+      : undefined
 
   if (targetPageId) {
     log(`[update] target ${targetPageId}`)
@@ -148,13 +167,13 @@ async function translateOnePage(pageId, opts = {}) {
     await notion.appendBlocks(targetPageId, newBlocks)
     await notion.updatePageProperties(targetPageId, props)
   } else {
-    log(`[create] target page in db ${page.parent.database_id}`)
+    log(`[create] target page in DB ${targetDbId}`)
     const created = await notion.createPage({
-      parent: { database_id: page.parent.database_id },
+      parent: { database_id: targetDbId },
       properties: props,
       children: newBlocks.slice(0, 100),
-      cover: page.cover || undefined,
-      icon: page.icon || undefined
+      cover: safeCover,
+      icon: safeIcon
     })
     targetPageId = created.id
     if (newBlocks.length > 100) {
@@ -162,54 +181,65 @@ async function translateOnePage(pageId, opts = {}) {
     }
   }
 
-  // Link source → target, refresh source's hash record on itself
   await notion.updatePageProperties(pageId, {
     paired_with: { rich_text: [{ type: 'text', text: { content: targetPageId } }] },
-    source_hash: { rich_text: [{ type: 'text', text: { content: currentHash } }] },
-    lang: { select: { name: sourceLang } }
+    source_hash: { rich_text: [{ type: 'text', text: { content: currentHash } }] }
   })
 
   console.log(`[ok] ${pageId} → ${targetPageId}  budget=${JSON.stringify(budget.summary())}`)
   return { ok: true, targetPageId, budget: budget.summary() }
 }
 
-async function checkDrift({ databaseId }) {
-  const dbId = databaseId || process.env.NOTION_BLOG_DB_ID
-  if (!dbId) throw new Error('NOTION_BLOG_DB_ID not set')
-  const pages = await notion.queryDatabase(dbId, {
-    property: 'lang',
-    select: { is_not_empty: true }
-  })
-
+async function checkDrift() {
+  const { en, zh } = envIds()
   const drifted = []
-  for (const page of pages) {
-    const lang = notion.getProp(page, 'lang', 'select')
-    const pairedWith = notion.getProp(page, 'paired_with', 'rich_text')
-    const storedHash = notion.getProp(page, 'source_hash', 'rich_text')
-    if (!lang || !pairedWith) continue
-    const blocks = await notion.fetchAllBlocks(page.id)
-    const currentHash = sha256OfBlocks(blocks)
-    if (currentHash !== storedHash) {
-      drifted.push({
-        pageId: page.id,
-        title: notion.getProp(page, 'title', 'title'),
-        lang
-      })
+  for (const dbId of [en, zh]) {
+    const pages = await notion.queryDatabase(dbId, {
+      and: [
+        { property: 'type', select: { equals: 'Post' } },
+        { property: 'paired_with', rich_text: { is_not_empty: true } }
+      ]
+    })
+    for (const page of pages) {
+      const storedHash = notion.getProp(page, 'source_hash', 'rich_text')
+      const blocks = await notion.fetchAllBlocks(page.id)
+      const currentHash = sha256OfBlocks(blocks)
+      if (currentHash !== storedHash) {
+        drifted.push({
+          pageId: page.id,
+          title: notion.getProp(page, 'title', 'title'),
+          lang: langFromDb(dbId)
+        })
+      }
     }
   }
   return drifted
 }
 
-async function findUntranslated({ databaseId }) {
-  const dbId = databaseId || process.env.NOTION_BLOG_DB_ID
-  if (!dbId) throw new Error('NOTION_BLOG_DB_ID not set')
-  return notion.queryDatabase(dbId, {
-    and: [
-      { property: 'lang', select: { is_not_empty: true } },
-      { property: 'paired_with', rich_text: { is_empty: true } },
-      { property: 'status', select: { equals: 'Published' } }
-    ]
-  })
+async function findUntranslated({ includeDrafts = false, fromLang = null, includePaired = false } = {}) {
+  const { en, zh } = envIds()
+  const skipped = { alreadyPaired: 0, notPublished: 0, wrongLang: 0, total: 0 }
+  const eligible = []
+
+  const dbsToScan = []
+  if (!fromLang || fromLang === 'en-US') dbsToScan.push(en)
+  if (!fromLang || fromLang === 'zh-CN') dbsToScan.push(zh)
+
+  for (const dbId of dbsToScan) {
+    const pages = await notion.queryDatabase(dbId, {
+      property: 'type',
+      select: { equals: 'Post' }
+    })
+    for (const p of pages) {
+      skipped.total++
+      const paired = notion.getProp(p, 'paired_with', 'rich_text')
+      const status = notion.getProp(p, 'status', 'select')
+      if (paired && !includePaired) { skipped.alreadyPaired++; continue }
+      if (!includeDrafts && status !== 'Published') { skipped.notPublished++; continue }
+      eligible.push({ page: p, sourceLang: langFromDb(dbId) })
+    }
+  }
+  return { eligible, skipped }
 }
 
-module.exports = { translateOnePage, checkDrift, findUntranslated, flipLang }
+module.exports = { translateOnePage, checkDrift, findUntranslated }

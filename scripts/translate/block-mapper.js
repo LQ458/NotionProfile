@@ -1,6 +1,8 @@
 const {
   TRANSLATABLE_BLOCK_TYPES,
-  COPY_AS_IS_BLOCK_TYPES
+  COPY_AS_IS_BLOCK_TYPES,
+  SKIP_BLOCK_TYPES,
+  TRANSLATABLE_CODE_LANGUAGES
 } = require('./state')
 
 function richTextToString(rich) {
@@ -46,6 +48,21 @@ async function translateBlock(block, ctx) {
   const type = block.type
   const data = block[type]
 
+  if (SKIP_BLOCK_TYPES.has(type)) return null
+
+  // Special case: code blocks with mermaid/plantuml have translatable labels
+  // mixed with strict syntax. Translate the whole content with a hint so the
+  // provider preserves the syntax structure.
+  if (type === 'code' && data?.language && TRANSLATABLE_CODE_LANGUAGES.has(data.language)) {
+    const newData = { ...data }
+    if (data.rich_text && shouldTranslateRichText(data.rich_text)) {
+      const sourceText = richTextToString(data.rich_text)
+      const result = await ctx.translateText(sourceText, { hint: data.language })
+      newData.rich_text = rebuildRichText(result.text, data.rich_text)
+    }
+    return cloneBlockForCreate({ ...block, code: newData })
+  }
+
   if (COPY_AS_IS_BLOCK_TYPES.has(type)) {
     return cloneBlockForCreate(block)
   }
@@ -81,11 +98,12 @@ function cloneBlockForCreate(block) {
 }
 
 function stripReadOnly(obj) {
-  if (Array.isArray(obj)) return obj.map(stripReadOnly)
+  if (Array.isArray(obj)) return obj.map(stripReadOnly).filter(v => v !== undefined)
   if (obj && typeof obj === 'object') {
     const out = {}
     for (const [k, v] of Object.entries(obj)) {
       if (k === 'plain_text' || k === 'href') continue
+      if (v === null || v === undefined) continue // Notion rejects null on optional fields
       out[k] = stripReadOnly(v)
     }
     return out

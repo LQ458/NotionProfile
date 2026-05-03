@@ -9,6 +9,30 @@ function client() {
   return _client
 }
 
+const TRANSIENT = new Set([429, 500, 502, 503, 504])
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+async function withRetry(fn, label = 'notion-call', maxAttempts = 4) {
+  let attempt = 0
+  while (true) {
+    attempt++
+    try {
+      return await fn()
+    } catch (err) {
+      const status = err.status || err.statusCode
+      const transient =
+        TRANSIENT.has(status) ||
+        /status: (429|5\d\d)/.test(String(err.message || '')) ||
+        err.code === 'ETIMEDOUT' ||
+        err.code === 'ECONNRESET'
+      if (!transient || attempt >= maxAttempts) throw err
+      const backoff = Math.min(1000 * 2 ** (attempt - 1), 8000)
+      console.warn(`[retry ${attempt}/${maxAttempts - 1}] ${label}: ${err.message || err}; sleeping ${backoff}ms`)
+      await sleep(backoff)
+    }
+  }
+}
+
 function normalizeId(id) {
   const stripped = String(id).replace(/-/g, '')
   if (stripped.length !== 32) throw new Error(`Invalid Notion id: ${id}`)
@@ -23,18 +47,17 @@ function extractIdFromInput(input) {
 }
 
 async function fetchPage(pageId) {
-  return client().pages.retrieve({ page_id: pageId })
+  return withRetry(() => client().pages.retrieve({ page_id: pageId }), `fetchPage ${pageId}`)
 }
 
 async function fetchAllBlocks(blockId) {
   const blocks = []
   let cursor
   do {
-    const res = await client().blocks.children.list({
-      block_id: blockId,
-      start_cursor: cursor,
-      page_size: 100
-    })
+    const res = await withRetry(
+      () => client().blocks.children.list({ block_id: blockId, start_cursor: cursor, page_size: 100 }),
+      `fetchAllBlocks ${blockId}`
+    )
     blocks.push(...res.results)
     cursor = res.has_more ? res.next_cursor : null
   } while (cursor)
@@ -45,12 +68,10 @@ async function queryDatabase(databaseId, filter) {
   const results = []
   let cursor
   do {
-    const res = await client().databases.query({
-      database_id: databaseId,
-      start_cursor: cursor,
-      filter,
-      page_size: 100
-    })
+    const res = await withRetry(
+      () => client().databases.query({ database_id: databaseId, start_cursor: cursor, filter, page_size: 100 }),
+      `queryDatabase ${databaseId}`
+    )
     results.push(...res.results)
     cursor = res.has_more ? res.next_cursor : null
   } while (cursor)
@@ -58,20 +79,18 @@ async function queryDatabase(databaseId, filter) {
 }
 
 async function createPage({ parent, properties, children, cover, icon }) {
-  return client().pages.create({ parent, properties, children, cover, icon })
+  return withRetry(() => client().pages.create({ parent, properties, children, cover, icon }), 'createPage')
 }
 
 async function updatePageProperties(pageId, properties) {
-  return client().pages.update({ page_id: pageId, properties })
+  return withRetry(() => client().pages.update({ page_id: pageId, properties }), `updatePage ${pageId}`)
 }
 
 async function appendBlocks(blockId, children) {
   const CHUNK = 100
   for (let i = 0; i < children.length; i += CHUNK) {
-    await client().blocks.children.append({
-      block_id: blockId,
-      children: children.slice(i, i + CHUNK)
-    })
+    const slice = children.slice(i, i + CHUNK)
+    await withRetry(() => client().blocks.children.append({ block_id: blockId, children: slice }), `appendBlocks ${blockId}`)
   }
 }
 
@@ -79,7 +98,7 @@ async function deleteAllChildBlocks(blockId) {
   const existing = await fetchAllBlocks(blockId)
   for (const b of existing) {
     try {
-      await client().blocks.delete({ block_id: b.id })
+      await withRetry(() => client().blocks.delete({ block_id: b.id }), `deleteBlock ${b.id}`)
     } catch (err) {
       if (!String(err.message || '').includes('archived')) throw err
     }

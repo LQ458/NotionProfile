@@ -1,6 +1,6 @@
 const { request } = require('./_http')
 
-async function translate({ text, sourceLang, targetLang, glossary, signal }) {
+async function translate({ text, sourceLang, targetLang, glossary, hint, signal }) {
   const apiKey = process.env.DEEPSEEK_API_KEY
   if (!apiKey) throw new Error('DEEPSEEK_API_KEY not set')
 
@@ -12,6 +12,13 @@ async function translate({ text, sourceLang, targetLang, glossary, signal }) {
   const sourceName = langName[sourceLang] || sourceLang
   const targetName = langName[targetLang] || targetLang
 
+  const hintLine =
+    hint === 'mermaid'
+      ? 'This input is Mermaid diagram code. Translate ONLY the human-readable labels, titles, and node text inside quotes or after `title`. Preserve every keyword, arrow, bracket, color directive, and identifier exactly.'
+      : hint === 'plantuml'
+      ? 'This input is PlantUML code. Translate ONLY the human-readable labels and titles. Preserve every keyword, arrow, and identifier exactly.'
+      : ''
+
   const system = [
     `You are a professional bilingual translator for technical blog posts.`,
     `Translate from ${sourceName} to ${targetName}.`,
@@ -20,6 +27,7 @@ async function translate({ text, sourceLang, targetLang, glossary, signal }) {
     preserveList
       ? `Always keep these terms verbatim: ${preserveList}.`
       : '',
+    hintLine,
     `Output ONLY the translation. No commentary, no quotes, no explanations.`,
     `If the input is empty or only whitespace, output the input unchanged.`
   ]

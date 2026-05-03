@@ -31,19 +31,24 @@ function help() {
   console.log(`
 notion-i18n-translator
 
+Cross-database bidirectional translation between an EN Notion DB and a ZH Notion DB.
+
 Usage:
-  yarn translate <page-id-or-url>           translate one page (auto-detects source lang)
-  yarn translate:all                        translate all Published pages with no paired_with
+  yarn translate <page-id-or-url>           translate one page (auto-detects source DB → other DB)
+  yarn translate:all                        translate all Published posts that lack paired_with
   yarn translate:check                      list pages whose source has drifted since last sync
-  yarn translate:backfill                   interactive pairing of existing zh/en posts
+  yarn translate:backfill                   interactive cross-DB pairing of existing posts
 
 Flags:
-  --dry-run       print what would change, don't write
-  --force         re-translate even if source_hash matches
-  --provider X    override TRANSLATOR_PROVIDER (deepseek | glm)
-  --verbose       extra logging
-  --yes           non-interactive (backfill auto-picks best match)
-  --help          show this message
+  --dry-run            print what would change, don't write
+  --force              re-translate even if source_hash matches
+  --include-drafts     in batch mode, also translate Draft posts
+  --include-paired     in batch mode, also re-translate posts with paired_with set
+  --from <lang>        in batch mode, only translate sources from this lang (zh-CN | en-US)
+  --provider X         override TRANSLATOR_PROVIDER (deepseek | glm)
+  --verbose            extra logging
+  --yes                non-interactive (backfill auto-picks best match if score ≥ 0.4)
+  --help               show this message
 `)
 }
 
@@ -61,20 +66,32 @@ async function main() {
   }
 
   if (flags.batch) {
-    const pages = await findUntranslated({})
-    console.log(`[batch] ${pages.length} untranslated published pages`)
-    for (const p of pages) {
+    const includeDrafts = Boolean(flags['include-drafts'])
+    const fromLang = typeof flags.from === 'string' ? flags.from : null
+    const includePaired = Boolean(flags['include-paired'])
+    const { eligible, skipped } = await findUntranslated({ includeDrafts, fromLang, includePaired })
+    console.log(`[batch] scanned ${skipped.total} Post pages across both DBs`)
+    console.log(`  ${eligible.length} eligible for translation`)
+    console.log(`  ${skipped.alreadyPaired} skipped (already has paired_with — run yarn translate:check for drift)`)
+    if (!includeDrafts) {
+      console.log(`  ${skipped.notPublished} skipped (status != Published — pass --include-drafts to override)`)
+    }
+    if (!eligible.length) {
+      console.log('\nnothing to do.')
+      return
+    }
+    for (const item of eligible) {
       try {
-        await translateOnePage(p.id, opts)
+        await translateOnePage(item.page.id, opts)
       } catch (err) {
-        console.error(`[err] ${p.id}: ${err.message}`)
+        console.error(`[err] ${item.page.id}: ${err.message}`)
       }
     }
     return
   }
 
   if (flags['check-drift']) {
-    const drifted = await checkDrift({})
+    const drifted = await checkDrift()
     if (!drifted.length) {
       console.log('[check] no drift detected')
     } else {

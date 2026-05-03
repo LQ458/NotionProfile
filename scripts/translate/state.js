@@ -40,6 +40,10 @@ const TRANSLATABLE_BLOCK_TYPES = new Set([
   'to_do'
 ])
 
+// Code-block languages whose CONTENT contains human-language labels to translate
+// (the surrounding syntax must be preserved). Whitelist; everything else is copied as-is.
+const TRANSLATABLE_CODE_LANGUAGES = new Set(['mermaid', 'plantuml'])
+
 const COPY_AS_IS_BLOCK_TYPES = new Set([
   'code',
   'equation',
@@ -55,7 +59,14 @@ const COPY_AS_IS_BLOCK_TYPES = new Set([
   'link_preview',
   'link_to_page',
   'child_page',
-  'child_database',
+  'child_database'
+])
+
+// Block types that require inlined children when creating, but our flat
+// fetch doesn't include nested children. Drop these — content elsewhere
+// in the page is preserved. (Column layouts, tables, synced blocks are
+// rare in blog posts.)
+const SKIP_BLOCK_TYPES = new Set([
   'synced_block',
   'column_list',
   'column',
@@ -67,5 +78,7 @@ const COPY_AS_IS_BLOCK_TYPES = new Set([
 module.exports = {
   sha256OfBlocks,
   TRANSLATABLE_BLOCK_TYPES,
-  COPY_AS_IS_BLOCK_TYPES
+  COPY_AS_IS_BLOCK_TYPES,
+  SKIP_BLOCK_TYPES,
+  TRANSLATABLE_CODE_LANGUAGES
 }
