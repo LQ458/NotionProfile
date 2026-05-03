@@ -1,0 +1,32 @@
+{
+  "comment": "Terms here are preserved verbatim across translation. Add domain-specific terminology as you encounter mistranslations.",
+  "preserve": [
+    "Notion",
+    "NotionNext",
+    "LLM",
+    "API",
+    "SDK",
+    "CLI",
+    "React",
+    "Next.js",
+    "Remix",
+    "Hooks",
+    "TypeScript",
+    "JavaScript",
+    "Python",
+    "GitHub",
+    "Vercel",
+    "Cloudflare",
+    "Algolia",
+    "Giscus",
+    "Tailwind",
+    "DeepSeek",
+    "GLM",
+    "Claude",
+    "GPT",
+    "Anthropic",
+    "OpenAI"
+  ],
+  "zh_to_en": {},
+  "en_to_zh": {}
+}

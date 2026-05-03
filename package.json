@@ -46,6 +46,10 @@
     "health-check": "node scripts/health-check.js",
     "validate": "npm run health-check",
     "final-validation": "node scripts/final-validation.js",
+    "translate": "node scripts/translate/index.js",
+    "translate:all": "node scripts/translate/index.js --batch",
+    "translate:check": "node scripts/translate/index.js --check-drift",
+    "translate:backfill": "node scripts/translate/index.js --backfill",
     "postinstall": "patch-package"
   },
   "dependencies": {
@@ -77,10 +81,12 @@
     "react-tweet-embed": "~2.0.0"
   },
   "devDependencies": {
+    "@notionhq/client": "^2.2.15",
     "@testing-library/jest-dom": "^6.1.4",
     "@testing-library/react": "^14.1.2",
     "@testing-library/user-event": "^14.5.1",
     "@types/node": "22.15.3",
+    "dotenv": "^16.4.5",
     "@types/react": "18.3.10",
     "@typescript-eslint/eslint-plugin": "^7.18.0",
     "@typescript-eslint/parser": "^7.18.0",
