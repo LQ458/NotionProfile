@@ -9,12 +9,12 @@ import 'react-notion-x/src/styles.css' // 原版的react-notion-x
 import useAdjustStyle from '@/hooks/useAdjustStyle'
 import { GlobalContextProvider } from '@/lib/global'
 import { getBaseLayoutByTheme } from '@/themes/theme'
-import { useRouter } from 'next/router'
-import { Analytics } from "@vercel/analytics/react"
-import { SpeedInsights } from "@vercel/speed-insights/next"
-import { useCallback, useMemo } from 'react'
-import { getQueryParam } from '../lib/utils'
+import { Analytics } from '@vercel/analytics/react'
+import { SpeedInsights } from '@vercel/speed-insights/next'
 import Head from 'next/head'
+import { useRouter } from 'next/router'
+import { useCallback, useEffect, useMemo } from 'react'
+import { getQueryParam } from '../lib/utils'
 
 // 各种扩展插件 这个要阻塞引入
 import BLOG from '@/blog.config'
@@ -37,13 +37,35 @@ const MyApp = ({ Component, pageProps }) => {
   useAdjustStyle()
 
   const route = useRouter()
+  const queryTheme = getQueryParam(route.asPath, 'theme')
+  const notionTheme = pageProps?.NOTION_CONFIG?.THEME
+  const configTheme = BLOG.THEME
   const theme = useMemo(() => {
-    return (
-      getQueryParam(route.asPath, 'theme') ||
-      pageProps?.NOTION_CONFIG?.THEME ||
-      BLOG.THEME
+    return queryTheme || notionTheme || configTheme
+  }, [queryTheme, notionTheme, configTheme])
+
+  useEffect(() => {
+    const source = queryTheme
+      ? 'url:theme'
+      : notionTheme
+        ? 'notion:config'
+        : 'blog/env:config'
+    console.log(
+      '[ThemeResolver][runtime-final]',
+      JSON.stringify(
+        {
+          note: 'This is the final theme used for rendering.',
+          configTheme,
+          notionTheme: notionTheme || null,
+          queryTheme: queryTheme || null,
+          finalTheme: theme,
+          source
+        },
+        null,
+        2
+      )
     )
-  }, [route])
+  }, [configTheme, notionTheme, queryTheme, theme])
 
   // 整体布局
   const GLayout = useCallback(
@@ -59,7 +81,11 @@ const MyApp = ({ Component, pageProps }) => {
     <GlobalContextProvider {...pageProps}>
       <Analytics />
       <Head>
-        <script src="https://analytics.ahrefs.com/analytics.js" data-key="0EieTCMoGKotPew3/TVfXg" async></script>
+        <script
+          src='https://analytics.ahrefs.com/analytics.js'
+          data-key='0EieTCMoGKotPew3/TVfXg'
+          async
+        />
       </Head>
       <SpeedInsights />
       <GLayout {...pageProps}>

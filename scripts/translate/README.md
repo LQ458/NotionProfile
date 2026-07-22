@@ -1,82 +1,67 @@
-# notion-i18n-translator
+# Notion bilingual sync metadata
 
-Bidirectional auto-translation between zh-CN and en-US for NotionNext-powered blogs.
+The blog's English and Chinese pages are edited manually. This workflow does
+not translate, create, replace, or delete page content.
 
-## How it works
+It keeps only two pieces of synchronization metadata:
 
-1. Each post in your Notion DB gets a `lang` property and a `paired_with` UUID.
-2. The translator reads a source post, runs each translatable block through a Chinese LLM provider (DeepSeek or GLM), and creates/updates the paired post in the other language.
-3. Code blocks, equations, embeds, and links are preserved verbatim.
-4. A SHA-256 of source content (`source_hash`) detects drift; manual edits to a translated post are protected by `translation_locked`.
+- `paired_with`: the reciprocal Notion page ID in the other language.
+- `source_hash`: that page's own normalized Markdown version, stored as
+  `md:v1:<sha256>`.
 
-## Required Notion DB schema
+Because each language stores its own content version, editing either page after
+the last manual sync produces a precise one-sided drift report. The two hashes
+are expected to differ because the pages are written in different languages.
 
-The DB must have these properties (already added to `Leo Qin's Blog`):
-- `lang` (select: `zh-CN`, `en-US`)
-- `paired_with` (text — UUID of the twin page)
-- `translation_locked` (checkbox)
-- `source_hash` (text)
-
-## Setup
+## Commands
 
 ```bash
-cp scripts/translate/.env.example scripts/translate/.env
-# Fill in NOTION_TOKEN, NOTION_BLOG_DB_ID, DEEPSEEK_API_KEY (or GLM_API_KEY)
-yarn install   # installs @notionhq/client + dotenv
+# Read-only: inspect reciprocal pairs and compare current content to stamped versions.
+yarn sync:status
+
+# Dry-run the version stamps for every reciprocal Published Post pair.
+yarn sync:stamp --all
+
+# Stamp every pair after manually reconciling both languages.
+yarn sync:stamp --all --apply
+
+# Stamp one pair by passing either page ID or URL.
+yarn sync:stamp <page-id-or-url> --apply
 ```
 
-## Usage
+`sync:stamp` changes metadata only. It writes `source_hash`, sets
+`translation_locked=true` on both pages, and sets `synced=true` when that
+property exists in the Chinese data source. It never changes titles, summaries,
+tags, dates, slugs, or page bodies.
+
+## Status meanings
+
+- `clean`: both pages still match their own stamped versions.
+- `drifted`: at least one page changed after the last manual sync.
+- `unstamped`: at least one page has no `md:v1` version yet.
+- `broken`: `paired_with` is missing, one-way, points outside the published
+  posts, or links two pages in the same language.
+- `unpaired`: a Published Post has no counterpart.
+
+The status command exits with code 2 when any pair is not clean or any
+Published Post is unpaired. This makes it usable in CI without authorizing
+Notion writes.
+
+## Configuration
+
+Only a Notion integration token is required in `.env.local`:
 
 ```bash
-# Translate a single page (auto-detects source lang from `lang` property)
-yarn translate <page-id-or-url>
-
-# Translate every Published page that has lang set but no paired_with
-yarn translate:all
-
-# Detect drift: list pages where source_hash no longer matches current content
-yarn translate:check
-
-# Interactive back-fill: pair up your existing manually-translated posts
-yarn translate:backfill
-
-# Force re-translation, ignoring source_hash skip
-yarn translate <page-id> --force
-
-# Dry run: print what would change, don't write to Notion
-yarn translate <page-id> --dry-run
+NOTION_TOKEN=ntn_xxx
 ```
 
-## Providers
+The repository contains the current English and Chinese data source IDs.
+Optional environment overrides are available when the databases move:
 
-Set `TRANSLATOR_PROVIDER` to `deepseek` (default) or `glm`.
-- **DeepSeek** (`deepseek-chat`): OpenAI-compatible, ~$0.27/M input, $1.10/M output. Best zh↔en bilingual quality.
-- **GLM-4.6** (Zhipu): Alternative Chinese provider with native zh-en support.
-
-## Glossary
-
-Edit `glossary.json` to preserve technical terms (e.g., `Notion`, `LLM`, `Hooks`) verbatim.
-
-## Cost estimate
-
-A 1500-word blog post is ~5K input + 5K output tokens ≈ **$0.10/post on DeepSeek**.
-
-## Architecture
-
-```
-index.js          — CLI entry (commander-style)
-pipeline.js       — fetch → diff → translate → write
-notion-client.js  — typed wrappers around @notionhq/client
-block-mapper.js   — per-block-type translation logic
-state.js          — sha256, paired_with link helpers
-glossary.json     — term-preservation map
-backfill.js       — interactive pairing tool
-providers/
-  index.js        — provider selector
-  deepseek.js
-  glm.js
+```bash
+NOTION_SYNC_EN_DATA_SOURCE_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+NOTION_SYNC_ZH_DATA_SOURCE_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 ```
 
-## Contributing upstream
-
-This module is intentionally generic — no NotionNext-specific imports. To upstream into `tangly1024/NotionNext`, copy `scripts/translate/` and document the required DB schema additions in NotionNext's docs.
+There are no LLM provider, model, concurrency, translation budget, batch
+translation, or automatic overwrite settings in the active workflow.

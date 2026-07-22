@@ -7,6 +7,7 @@
 
 # testing
 /coverage
+/test-results
 
 # next.js
 /.next/
@@ -53,8 +54,12 @@ package-lock.json
 
 .notion-api-lock
 
-# notion-i18n-translator local secrets
+# Local secrets and agent session state
 scripts/translate/.env
-
-# oh-my-claudecode session state
+/.codex/
 /.omc/
+
+.tmp/
+.perf/
+tsconfig.tsbuildinfo
+webpack-internal:/

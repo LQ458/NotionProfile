@@ -7,9 +7,15 @@ import { isBrowser } from '@/lib/utils'
 import { Transition } from '@headlessui/react'
 import dynamic from 'next/dynamic'
 import SmartLink from '@/components/SmartLink'
+import SubscribeCTA from '@/components/newsletter/SubscribeCTA'
+import ArticleInfo from './components/ArticleInfo'
 import { useRouter } from 'next/router'
 import { createContext, useContext, useEffect, useRef } from 'react'
 import BlogPostBar from './components/BlogPostBar'
+import ContentCollection from './components/ContentCollection'
+import RelatedProjects from './components/RelatedProjects'
+import TopicHub from './components/TopicHub'
+import HomePage from './components/home/HomePage'
 import CONFIG from './config'
 import { Style } from './style'
 
@@ -26,9 +32,6 @@ const BlogArchiveItem = dynamic(() => import('./components/BlogArchiveItem'), {
   ssr: false
 })
 const ArticleLock = dynamic(() => import('./components/ArticleLock'), {
-  ssr: false
-})
-const ArticleInfo = dynamic(() => import('./components/ArticleInfo'), {
   ssr: false
 })
 const Comment = dynamic(() => import('@/components/Comment'), { ssr: false })
@@ -74,7 +77,8 @@ const LayoutBase = props => {
     <ThemeGlobalSimple.Provider value={{ searchModal }}>
       <div
         id='theme-simple'
-        className={`${siteConfig('FONT_STYLE')} min-h-screen flex flex-col dark:text-gray-300  bg-white dark:bg-black scroll-smooth`}>
+        className={`${siteConfig('FONT_STYLE')} min-h-screen flex flex-col dark:text-gray-300  bg-white dark:bg-black scroll-smooth`}
+      >
         <Style />
 
         {siteConfig('SIMPLE_TOP_BAR', null, CONFIG) && <TopBar {...props} />}
@@ -92,7 +96,8 @@ const LayoutBase = props => {
             (JSON.parse(siteConfig('LAYOUT_SIDEBAR_REVERSE'))
               ? 'flex-row-reverse'
               : '') + ' w-full flex-1 flex items-start max-w-9/10 mx-auto pt-12'
-          }>
+          }
+        >
           <div id='container-inner ' className='w-full flex-grow min-h-fit'>
             <Transition
               show={!onLoading}
@@ -103,7 +108,8 @@ const LayoutBase = props => {
               leave='transition ease-in-out duration-300 transform'
               leaveFrom='opacity-100 translate-y-0'
               leaveTo='opacity-0 -translate-y-16'
-              unmount={false}>
+              unmount={false}
+            >
               {slotTop}
 
               {children}
@@ -114,7 +120,8 @@ const LayoutBase = props => {
           {fullWidth ? null : (
             <div
               id='right-sidebar'
-              className='hidden xl:block flex-none sticky top-8 w-96 border-l dark:border-gray-800 pl-12 border-gray-100'>
+              className='hidden xl:block flex-none sticky top-8 w-96 border-l dark:border-gray-800 pl-12 border-gray-100'
+            >
               <SideBar {...props} />
             </div>
           )}
@@ -140,7 +147,19 @@ const LayoutBase = props => {
  * @returns
  */
 const LayoutIndex = props => {
-  return <LayoutPostList {...props} />
+  return <HomePage {...props} />
+}
+
+const LayoutTopicHub = props => {
+  return <TopicHub {...props} />
+}
+
+const LayoutNotes = props => {
+  return <ContentCollection kind='notes' {...props} />
+}
+
+const LayoutProjects = props => {
+  return <ContentCollection kind='projects' {...props} />
 }
 /**
  * 博客列表
@@ -217,7 +236,15 @@ const LayoutArchive = props => {
  * @returns
  */
 const LayoutSlug = props => {
-  const { post, lock, validPassword, prev, next, recommendPosts } = props
+  const {
+    post,
+    lock,
+    validPassword,
+    prev,
+    next,
+    recommendPosts,
+    relatedProjects
+  } = props
   const { fullWidth } = useGlobal()
 
   return (
@@ -225,7 +252,9 @@ const LayoutSlug = props => {
       {lock && <ArticleLock validPassword={validPassword} />}
 
       {!lock && post && (
-        <div className={`px-2  ${fullWidth ? '' : 'xl:max-w-4xl 2xl:max-w-6xl'}`}>
+        <div
+          className={`px-2  ${fullWidth ? '' : 'xl:max-w-4xl 2xl:max-w-6xl'}`}
+        >
           {/* 文章信息 */}
           <ArticleInfo post={post} />
 
@@ -238,6 +267,8 @@ const LayoutSlug = props => {
             {!lock && <NotionPage post={post} />}
           </div>
 
+          <RelatedProjects projects={relatedProjects} />
+
           {/* 分享 */}
           <ShareBar post={post} />
 
@@ -248,6 +279,7 @@ const LayoutSlug = props => {
             <>
               <ArticleAround prev={prev} next={next} />
               <RecommendPosts recommendPosts={recommendPosts} />
+              <SubscribeCTA topic={post.category} />
             </>
           )}
 
@@ -271,19 +303,18 @@ const Layout404 = props => {
   useEffect(() => {
     // 404
     if (!post) {
-      setTimeout(
-        () => {
-          if (isBrowser) {
-            const article = document.querySelector('#article-wrapper #notion-article')
-            if (!article) {
-              router.push('/404').then(() => {
-                console.warn('找不到页面', router.asPath)
-              })
-            }
+      setTimeout(() => {
+        if (isBrowser) {
+          const article = document.querySelector(
+            '#article-wrapper #notion-article'
+          )
+          if (!article) {
+            router.push('/404').then(() => {
+              console.warn('找不到页面', router.asPath)
+            })
           }
-        },
-        waiting404
-      )
+        }
+      }, waiting404)
     }
   }, [post])
   return <>404 Not found.</>
@@ -305,11 +336,13 @@ const LayoutCategoryIndex = props => {
               key={category.name}
               href={`/category/${category.name}`}
               passHref
-              legacyBehavior>
+              legacyBehavior
+            >
               <div
                 className={
                   'hover:text-black dark:hover:text-white dark:text-gray-300 dark:hover:bg-gray-600 px-5 cursor-pointer py-2 hover:bg-gray-100'
-                }>
+                }
+              >
                 <i className='mr-4 fas fa-folder' />
                 {category.name}({category.count})
               </div>
@@ -338,7 +371,8 @@ const LayoutTagIndex = props => {
                 key={tag}
                 href={`/tag/${encodeURIComponent(tag.name)}`}
                 passHref
-                className={`cursor-pointer inline-block rounded hover:bg-gray-500 hover:text-white duration-200  mr-2 py-1 px-2 text-xs whitespace-nowrap dark:hover:text-white text-gray-600 hover:shadow-xl dark:border-gray-400 notion-${tag.color}_background dark:bg-gray-800`}>
+                className={`cursor-pointer inline-block rounded hover:bg-gray-500 hover:text-white duration-200  mr-2 py-1 px-2 text-xs whitespace-nowrap dark:hover:text-white text-gray-600 hover:shadow-xl dark:border-gray-400 notion-${tag.color}_background dark:bg-gray-800`}
+              >
                 <div className='font-light dark:text-gray-400'>
                   <i className='mr-1 fas fa-tag' />{' '}
                   {tag.name + (tag.count ? `(${tag.count})` : '')}{' '}
@@ -358,9 +392,12 @@ export {
   LayoutBase,
   LayoutCategoryIndex,
   LayoutIndex,
+  LayoutNotes,
   LayoutPostList,
+  LayoutProjects,
   LayoutSearch,
   LayoutSlug,
   LayoutTagIndex,
+  LayoutTopicHub,
   CONFIG as THEME_CONFIG
 }
