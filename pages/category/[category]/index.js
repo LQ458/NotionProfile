@@ -2,6 +2,7 @@ import BLOG from '@/blog.config'
 import { siteConfig } from '@/lib/config'
 import { fetchGlobalAllData } from '@/lib/db/SiteDataApi'
 import { DynamicLayout } from '@/themes/theme'
+import { getPublishedPosts, getTopicHub } from '@/lib/content/selectors'
 
 /**
  * 分类页
@@ -10,7 +11,7 @@ import { DynamicLayout } from '@/themes/theme'
  */
 export default function Category(props) {
   const theme = siteConfig('THEME', BLOG.THEME, props.NOTION_CONFIG)
-  return <DynamicLayout theme={theme} layoutName='LayoutPostList' {...props} />
+  return <DynamicLayout theme={theme} layoutName='LayoutTopicHub' {...props} />
 }
 
 export async function getStaticProps({ params: { category }, locale }) {
@@ -18,13 +19,10 @@ export async function getStaticProps({ params: { category }, locale }) {
   let props = await fetchGlobalAllData({ from, locale })
 
   // 过滤状态
-  props.posts = props.allPages?.filter(
-    page => page.type === 'Post' && page.status === 'Published'
-  )
+  props.posts = getPublishedPosts(props.allPages)
   // 处理过滤
-  props.posts = props.posts.filter(
-    post => post && post.category && post.category.includes(category)
-  )
+  props.posts = props.posts.filter(post => post && post.category === category)
+  props.topicHub = getTopicHub(props.allPages, category)
 
   // 处理文章页数
   props.postCount = props.posts.length

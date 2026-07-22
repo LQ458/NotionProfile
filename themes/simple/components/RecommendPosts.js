@@ -8,25 +8,32 @@ import { siteConfig } from '@/lib/config'
  */
 const RecommendPosts = ({ recommendPosts }) => {
   const { locale } = useGlobal()
-  if (!siteConfig('SIMPLE_ARTICLE_RECOMMEND_POSTS', null, CONFIG) || !recommendPosts || recommendPosts.length < 1) {
+  if (
+    !siteConfig('SIMPLE_ARTICLE_RECOMMEND_POSTS', null, CONFIG) ||
+    !recommendPosts ||
+    recommendPosts.length < 1
+  ) {
     return <></>
   }
 
   return (
-    <div className="pt-2 border pl-4 py-2 my-4 dark:text-gray-300 ">
-       <div className="mb-2 font-bold text-lg">{locale.COMMON.RELATE_POSTS} :</div>
-        <ul className="font-light text-sm">
-          {recommendPosts.map(post => (
-            <li className="py-1" key={post.id}>
-              <SmartLink href={`/${post.slug}`} className="cursor-pointer hover:underline">
-
-                {post.title}
-
-              </SmartLink>
-            </li>
-          ))}
-        </ul>
-    </div>
+    <section className='my-8 border-t border-gray-200 pt-6 dark:border-gray-800 dark:text-gray-300'>
+      <h2 className='mb-4 text-lg font-semibold'>
+        {locale.COMMON.RELATE_POSTS}
+      </h2>
+      <ul className='divide-y divide-gray-200 text-sm dark:divide-gray-800'>
+        {recommendPosts.map(post => (
+          <li className='py-3' key={post.id}>
+            <SmartLink
+              href={post.href || `/${post.slug}`}
+              className='cursor-pointer hover:text-red-500'
+            >
+              {post.title}
+            </SmartLink>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 export default RecommendPosts

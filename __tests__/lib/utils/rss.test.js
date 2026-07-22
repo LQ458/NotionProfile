@@ -1,5 +1,6 @@
 import fs from 'fs'
-import { generateRss } from '@/lib/utils/rss'
+import BLOG from '@/blog.config'
+import { generateRss, getScopedFeedPosts } from '@/lib/utils/rss'
 import { getPostBlocks } from '@/lib/db/SiteDataApi'
 import { formatNotionBlock } from '@/lib/db/notion/getPostBlocks'
 import { adapterNotionBlockMap } from '@/lib/utils/notion.util'
@@ -112,5 +113,163 @@ describe('generateRss', () => {
     )
     expect(fs.writeFileSync).toHaveBeenCalledTimes(3)
   })
-})
 
+  it('writes summary-only category and notes feeds without refetching bodies', async () => {
+    const rawBlockMap = {
+      block: {
+        x1: { id: 'x1', type: 'text' }
+      }
+    }
+    const note = {
+      id: 'note-1',
+      slug: 'notes/launch',
+      type: 'Post',
+      status: 'Published',
+      contentType: 'Note',
+      category: 'Product Strategy',
+      title: 'Launch note',
+      summary: 'Short update',
+      publishDay: '2026-07-20'
+    }
+    getPostBlocks.mockResolvedValue(rawBlockMap)
+    adapterNotionBlockMap.mockReturnValue(rawBlockMap)
+    formatNotionBlock.mockReturnValue(rawBlockMap.block)
+
+    await generateRss({
+      NOTION_CONFIG: {
+        AUTHOR: 'author',
+        LANG: 'en',
+        SUB_PATH: '',
+        CONTACT_EMAIL: ''
+      },
+      siteInfo: {
+        title: 'site',
+        description: 'desc',
+        link: 'https://example.com'
+      },
+      latestPosts: [note],
+      allPages: [
+        note,
+        {
+          ...note,
+          id: 'hidden-note',
+          slug: 'notes/hidden',
+          category: 'Secret',
+          noIndex: true
+        }
+      ]
+    })
+
+    expect(getPostBlocks).toHaveBeenCalledTimes(1)
+    expect(getPostBlocks).toHaveBeenCalledWith('note-1', 'rss-content')
+    expect(fs.writeFileSync).toHaveBeenCalledTimes(9)
+    expect(fs.writeFileSync).toHaveBeenCalledWith(
+      './public/rss/category/Product%20Strategy/feed.xml',
+      '<rss>ok</rss>'
+    )
+    expect(fs.writeFileSync).toHaveBeenCalledWith(
+      './public/rss/notes/feed.xml',
+      '<rss>ok</rss>'
+    )
+    expect(
+      fs.writeFileSync.mock.calls.some(([path]) => path.includes('Secret'))
+    ).toBe(false)
+    expect(addItemMock).toHaveBeenCalledTimes(3)
+    expect(addItemMock.mock.calls.map(([item]) => item.content)).toEqual(
+      expect.arrayContaining(['<div>rss-content</div>', 'Short update'])
+    )
+  })
+
+  it('regenerates when an encoded scoped feed is missing and rejects invalid links', async () => {
+    const categoryFeedPath = './public/rss/category/Product%20Strategy/feed.xml'
+    fs.statSync.mockImplementation(path => {
+      if (path === './public/rss/feed.xml') {
+        return { mtime: new Date() }
+      }
+      throw new Error('ENOENT')
+    })
+
+    await generateRss({
+      NOTION_CONFIG: {
+        AUTHOR: 'author',
+        LANG: 'en',
+        SUB_PATH: '',
+        CONTACT_EMAIL: ''
+      },
+      siteInfo: {
+        title: 'site',
+        description: 'desc',
+        link: 'https://example.com'
+      },
+      latestPosts: [],
+      allPages: [
+        {
+          id: 'post-1',
+          slug: 'articles/one',
+          type: 'Post',
+          status: 'Published',
+          category: 'Product Strategy',
+          title: 'One',
+          summary: 'Summary'
+        },
+        {
+          id: 'hash',
+          slug: '#section',
+          type: 'Post',
+          status: 'Published',
+          category: 'Invalid'
+        },
+        {
+          id: 'mail',
+          slug: 'mailto:test@example.com',
+          type: 'Post',
+          status: 'Published',
+          category: 'Invalid'
+        }
+      ]
+    })
+
+    expect(fs.statSync).toHaveBeenCalledWith(categoryFeedPath)
+    expect(fs.writeFileSync).toHaveBeenCalledWith(
+      categoryFeedPath,
+      '<rss>ok</rss>'
+    )
+    expect(
+      fs.writeFileSync.mock.calls.some(([path]) => path.includes('Invalid'))
+    ).toBe(false)
+    expect(getPostBlocks).not.toHaveBeenCalled()
+  })
+
+  it('accepts both normalized and custom configured published labels', () => {
+    const previous = BLOG.NOTION_PROPERTY_NAME.status_publish
+    BLOG.NOTION_PROPERTY_NAME.status_publish = '已发布'
+    try {
+      const result = getScopedFeedPosts({
+        baseUrl: 'https://example.com',
+        allPages: [
+          {
+            id: 'normalized',
+            slug: 'article/normalized',
+            type: 'Post',
+            status: 'Published',
+            category: 'Safety'
+          },
+          {
+            id: 'configured',
+            slug: 'article/configured',
+            type: 'Post',
+            status: '已发布',
+            category: 'Safety'
+          }
+        ]
+      })
+
+      expect(result.categories.get('Safety').map(post => post.id)).toEqual([
+        'normalized',
+        'configured'
+      ])
+    } finally {
+      BLOG.NOTION_PROPERTY_NAME.status_publish = previous
+    }
+  })
+})

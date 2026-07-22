@@ -1,58 +1,140 @@
-import SmartLink from '@/components/SmartLink'
-import { useGlobal } from '@/lib/global'
-import CONFIG from '../config'
-import { siteConfig } from '@/lib/config'
-import { formatDateFmt } from '@/lib/utils/formatDate'
 import NotionIcon from '@/components/NotionIcon'
+import SmartLink from '@/components/SmartLink'
+import { siteConfig } from '@/lib/config'
+import { useGlobal } from '@/lib/global'
+import {
+  IconCalendar,
+  IconCategory,
+  IconCode,
+  IconRefresh,
+  IconUser
+} from '@tabler/icons-react'
+import CONFIG from '../config'
 
-/**
- * 文章描述
- * @param {*} props
- * @returns
- */
-export default function ArticleInfo (props) {
-  const { post } = props
+const labels = {
+  en: {
+    category: 'Category',
+    lastVerified: 'Verified',
+    published: 'Published',
+    series: 'Series',
+    updated: 'Updated',
+    versions: 'Versions'
+  },
+  zh: {
+    category: '分类',
+    lastVerified: '复测',
+    published: '发布',
+    series: '系列',
+    updated: '更新',
+    versions: '版本'
+  }
+}
 
-  const { locale } = useGlobal()
+export default function ArticleInfo({ post }) {
+  const { lang } = useGlobal()
+  const text = String(lang).toLowerCase().startsWith('zh')
+    ? labels.zh
+    : labels.en
 
   return (
-        <section className="mt-2 text-gray-600 dark:text-gray-400 leading-8">
-            <h2
-                className="blog-item-title mb-5 font-bold text-black text-xl md:text-2xl no-underline">
-                {siteConfig('POST_TITLE_ICON') && <NotionIcon icon={post?.pageIcon} />}{post?.title}
-            </h2>
+    <header className='mt-2 border-b border-gray-200 pb-8 text-gray-600 dark:border-gray-800 dark:text-gray-400'>
+      <h1 className='blog-item-title mb-4 text-2xl font-semibold leading-tight text-gray-950 no-underline dark:text-white md:text-3xl'>
+        {siteConfig('POST_TITLE_ICON') && <NotionIcon icon={post?.pageIcon} />}
+        {post?.title}
+      </h1>
 
-            <div className='flex flex-wrap text-gray-700 dark:text-gray-300'>
-                {post?.type !== 'Page' && (
-                    <div className="space-x-3 mr-4">
-                        <span> <i className="fa-regular fa-user"></i> <a href={siteConfig('SIMPLE_AUTHOR_LINK', null, CONFIG)}>{siteConfig('AUTHOR')}</a></span>
-                        <span> <i className="fa-regular fa-clock"></i> {post?.publishDay}</span>
-                        {post?.category && <span>  <i className="fa-regular fa-folder"></i> <a href={`/category/${post?.category}`} className="hover:text-red-400 transition-all duration-200">{post?.category}</a></span>}
-                        {post?.tags && post?.tags?.length > 0 && post?.tags.map(t => <span key={t}> / <SmartLink href={`/tag/${t}`}><span className=' hover:text-red-400 transition-all duration-200'>{t}</span></SmartLink></span>)}
-                    </div>)}
+      {post?.summary && (
+        <p className='max-w-3xl text-base leading-7 text-gray-700 dark:text-gray-300'>
+          {post.summary}
+        </p>
+      )}
 
-                {post?.type !== 'Page' && (<div className=''>
-                    <span>{locale.COMMON.POST_TIME}:
-                        <SmartLink
-                            href={`/archive#${formatDateFmt(post?.publishDate, 'yyyy-MM')}`}
-                            passHref
-                            className="pl-1 mr-2 cursor-pointer hover:text-gray-700 dark:hover:text-gray-200 border-b dark:border-gray-500 border-dashed">
-                            {post?.publishDay}
-                        </SmartLink>
-                    </span>
-                    <span className='mr-2'>|</span>
-                    <span className='mx-2  dark:text-gray-500'>
-                        {locale.COMMON.LAST_EDITED_TIME}: {post?.lastEditedDay}
-                    </span>
-                    <span className='mr-2'>|</span>
-                    <span className="hidden busuanzi_container_page_pv font-light mr-2">
-                        <i className='mr-1 fas fa-eye' />
-                        &nbsp;
-                        <span className="mr-2 busuanzi_value_page_pv" />
-                    </span>
-                </div>)}
+      {post?.type !== 'Page' && (
+        <div className='mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm'>
+          <a
+            href={siteConfig('SIMPLE_AUTHOR_LINK', null, CONFIG)}
+            className='inline-flex items-center gap-1 hover:text-red-500'
+          >
+            <IconUser aria-hidden='true' size={15} stroke={1.7} />
+            {siteConfig('AUTHOR')}
+          </a>
+          <Meta
+            icon={IconCalendar}
+            label={text.published}
+            value={post?.publishDay}
+          />
+          <Meta
+            icon={IconRefresh}
+            label={text.updated}
+            value={post?.lastEditedDay}
+          />
+          <Meta
+            icon={IconRefresh}
+            label={text.lastVerified}
+            value={formatValue(post?.lastVerified, lang, true)}
+          />
+          <Meta
+            icon={IconCode}
+            label={text.versions}
+            value={formatValue(post?.techVersions, lang)}
+          />
+          {post?.category && (
+            <SmartLink
+              href={`/category/${encodeURIComponent(post.category)}`}
+              className='inline-flex items-center gap-1 hover:text-red-500'
+            >
+              <IconCategory aria-hidden='true' size={15} stroke={1.7} />
+              {text.category}: {post.category}
+            </SmartLink>
+          )}
+          {post?.series && (
+            <span>
+              {text.series}: {post.series}
+            </span>
+          )}
+          {post?.contentType && <span>{post.contentType}</span>}
+          {post?.updateType && post.updateType !== 'Minor' && (
+            <span>{post.updateType}</span>
+          )}
+        </div>
+      )}
 
-            </div>
-        </section>
+      {post?.type !== 'Page' && post?.tags?.length > 0 && (
+        <div className='mt-4 flex flex-wrap gap-x-3 gap-y-1 text-sm'>
+          {post.tags.map(tag => (
+            <SmartLink
+              key={tag}
+              href={`/tag/${encodeURIComponent(tag)}`}
+              className='hover:text-red-500'
+            >
+              #{tag}
+            </SmartLink>
+          ))}
+        </div>
+      )}
+    </header>
+  )
+}
+
+function formatValue(value, lang, isDate = false) {
+  if (!value) return ''
+  if (Array.isArray(value)) return value.join(', ')
+  if (!isDate) return value
+
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return new Intl.DateTimeFormat(
+    String(lang).toLowerCase().startsWith('zh') ? 'zh-CN' : 'en',
+    { dateStyle: 'medium' }
+  ).format(date)
+}
+
+function Meta({ icon: Icon, label, value }) {
+  if (!value) return null
+  return (
+    <span className='inline-flex items-center gap-1'>
+      <Icon aria-hidden='true' size={15} stroke={1.7} />
+      {label}: {value}
+    </span>
   )
 }

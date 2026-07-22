@@ -5,7 +5,7 @@
  */
 module.exports = {
   // Notion数据库索引，取notion的第几个视图作为站点数据和排序依据
-  NOTION_INDEX: process.env.NEXT_PUBLIC_NOTION_INDEX || 0,  // 默认取Notion数据库中的第1个视图
+  NOTION_INDEX: process.env.NEXT_PUBLIC_NOTION_INDEX || 0, // 默认取Notion数据库中的第1个视图
   // 由于计算机是从0开始计数、而非从1开始。因此如果要取第二个视图，可以传1，取第三个视图传2，以此类推,取数据库的最后一个视图可以传-1。
 
   // 自定义配置notion数据库字段名
@@ -31,7 +31,31 @@ module.exports = {
     date: process.env.NEXT_PUBLIC_NOTION_PROPERTY_DATE || 'date',
     tags: process.env.NEXT_PUBLIC_NOTION_PROPERTY_TAGS || 'tags',
     icon: process.env.NEXT_PUBLIC_NOTION_PROPERTY_ICON || 'icon',
-    ext: process.env.NEXT_PUBLIC_NOTION_PROPERTY_EXT || 'ext' // 扩展字段，存放json-string，用于复杂业务
+    ext: process.env.NEXT_PUBLIC_NOTION_PROPERTY_EXT || 'ext', // 扩展字段，存放json-string，用于复杂业务
+    contentType:
+      process.env.NEXT_PUBLIC_NOTION_PROPERTY_CONTENT_TYPE || 'ContentType',
+    series: process.env.NEXT_PUBLIC_NOTION_PROPERTY_SERIES || 'Series',
+    featured: process.env.NEXT_PUBLIC_NOTION_PROPERTY_FEATURED || 'Featured',
+    evergreen: process.env.NEXT_PUBLIC_NOTION_PROPERTY_EVERGREEN || 'Evergreen',
+    lastVerified:
+      process.env.NEXT_PUBLIC_NOTION_PROPERTY_LAST_VERIFIED || 'LastVerified',
+    techVersions:
+      process.env.NEXT_PUBLIC_NOTION_PROPERTY_TECH_VERSIONS || 'TechVersions',
+    notificationPolicy:
+      process.env.NEXT_PUBLIC_NOTION_PROPERTY_NOTIFICATION_POLICY ||
+      'NotificationPolicy',
+    updateType:
+      process.env.NEXT_PUBLIC_NOTION_PROPERTY_UPDATE_TYPE || 'UpdateType',
+    notificationVersion:
+      process.env.NEXT_PUBLIC_NOTION_PROPERTY_NOTIFICATION_VERSION ||
+      'NotificationVersion',
+    notifyAt: process.env.NEXT_PUBLIC_NOTION_PROPERTY_NOTIFY_AT || 'NotifyAt',
+    relatedProjects:
+      process.env.NEXT_PUBLIC_NOTION_PROPERTY_RELATED_PROJECTS ||
+      'RelatedProjects',
+    noIndex: process.env.NEXT_PUBLIC_NOTION_PROPERTY_NO_INDEX || 'NoIndex',
+    redirectFrom:
+      process.env.NEXT_PUBLIC_NOTION_PROPERTY_REDIRECT_FROM || 'RedirectFrom'
   },
   NOTION_ACTIVE_USER: process.env.NOTION_ACTIVE_USER || '',
   NOTION_TOKEN_V2: process.env.NOTION_TOKEN_V2 || '' // Useful if you prefer not to make your database public

@@ -18,6 +18,7 @@ import ArticleAdjacent from './components/ArticleAdjacent'
 import ArticleCopyright from './components/ArticleCopyright'
 import { ArticleInfo } from './components/ArticleInfo'
 import { ArticleLock } from './components/ArticleLock'
+import ArticleRecommend from './components/ArticleRecommend'
 import BlogListBar from './components/BlogListBar'
 import BlogPostArchive from './components/BlogPostArchive'
 import BlogPostListPage from './components/BlogPostListPage'
@@ -32,6 +33,11 @@ import PostHero from './components/PostHero'
 import RightFloatButtons from './components/RightFloatButtons'
 import SearchNave from './components/SearchNav'
 import TagItemMiddle from './components/TagItemMiddle'
+import ArticleFollow from './components/growth/ArticleFollow'
+import ContentCollection from './components/growth/ContentCollection'
+import HomePage from './components/growth/HomePage'
+import RelatedProjects from './components/growth/RelatedProjects'
+import TopicHub from './components/growth/TopicHub'
 import CONFIG from './config'
 import { Style } from './style'
 
@@ -62,6 +68,8 @@ const LayoutBase = props => {
   const containerSlot =
     router.route === '/' ? (
       <Announcement {...props} />
+    ) : props.topicHub ? (
+      null
     ) : (
       <BlogListBar {...props} />
     )
@@ -109,7 +117,7 @@ const LayoutBase = props => {
         </main>
 
         {/* 左下角悬浮 */}
-        <div className='bottom-4 -left-14 fixed justify-end z-40'>
+        <div className='bottom-4 -left-14 fixed hidden 2xl:block justify-end z-40'>
           <Live2D />
         </div>
 
@@ -133,7 +141,19 @@ const LayoutBase = props => {
  * @returns
  */
 const LayoutIndex = props => {
-  return <LayoutPostList {...props} />
+  return <HomePage {...props} />
+}
+
+const LayoutTopicHub = props => {
+  return <TopicHub {...props} />
+}
+
+const LayoutNotes = props => {
+  return <ContentCollection kind='notes' {...props} />
+}
+
+const LayoutProjects = props => {
+  return <ContentCollection kind='projects' {...props} />
 }
 
 /**
@@ -222,7 +242,14 @@ const LayoutArchive = props => {
  * @returns
  */
 const LayoutSlug = props => {
-  const { post, lock, validPassword } = props
+  const {
+    post,
+    lock,
+    validPassword,
+    recommendPosts,
+    relatedProjects,
+    siteInfo
+  } = props
   const { fullWidth } = useGlobal()
   const router = useRouter()
   const waiting404 = siteConfig('POST_WAITING_TIME_FOR_404') * 1000
@@ -243,7 +270,7 @@ const LayoutSlug = props => {
         waiting404
       )
     }
-  }, [post])
+  }, [post, router, waiting404])
   return (
     <>
       <div
@@ -276,6 +303,15 @@ const LayoutSlug = props => {
                     {post && <NotionPage post={post} />}
                     <AdSlot />
                   </section>
+
+                  <RelatedProjects projects={relatedProjects} />
+
+                  <ArticleRecommend
+                    recommendPosts={recommendPosts}
+                    siteInfo={siteInfo}
+                  />
+
+                  <ArticleFollow topic={post.category} />
 
                   {/* 分享 */}
                   <ShareBar post={post} />
@@ -413,9 +449,12 @@ export {
   LayoutBase,
   LayoutCategoryIndex,
   LayoutIndex,
+  LayoutNotes,
   LayoutPostList,
+  LayoutProjects,
   LayoutSearch,
   LayoutSlug,
   LayoutTagIndex,
+  LayoutTopicHub,
   CONFIG as THEME_CONFIG
 }

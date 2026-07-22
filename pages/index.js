@@ -3,10 +3,17 @@ import { siteConfig } from '@/lib/config'
 import { fetchGlobalAllData, getPostBlocks } from '@/lib/db/SiteDataApi'
 import { generateRobotsTxt } from '@/lib/utils/robots.txt'
 import { generateRss } from '@/lib/utils/rss'
-import { generateSitemapXml } from '@/lib/utils/sitemap.xml'
 import { DynamicLayout } from '@/themes/theme'
 import { generateRedirectJson } from '@/lib/utils/redirect'
 import { checkDataFromAlgolia } from '@/lib/plugins/algolia'
+import {
+  getFeaturedPosts,
+  getLatestArticles,
+  getLatestNotes,
+  getProjects,
+  getPublishedPosts,
+  getTopicSummaries
+} from '@/lib/content/selectors'
 import pLimit from 'p-limit'
 
 /**
@@ -53,9 +60,18 @@ export async function getStaticProps(req) {
     4,
     props?.NOTION_CONFIG
   )
-  props.posts = props.allPages?.filter(
-    page => page.type === 'Post' && page.status === 'Published'
-  )
+  const allPages = props.allPages || []
+  props.posts = getPublishedPosts(allPages)
+  props.home = {
+    featured: getFeaturedPosts(allPages, 4),
+    topics: getTopicSummaries(allPages, 5),
+    // Keep a larger candidate pool so themes can remove Start Here duplicates
+    // while still rendering a useful latest-articles section.
+    articles: getLatestArticles(allPages, 10),
+    notes: getLatestNotes(allPages, 6),
+    projects: getProjects(allPages, 4),
+    aboutPage: findAboutPage(allPages)
+  }
 
   // 处理分页
   if (siteConfig('POST_LIST_STYLE') === 'scroll') {
@@ -72,13 +88,17 @@ export async function getStaticProps(req) {
     const previewLimit = pLimit(
       siteConfig('POST_PREVIEW_CONCURRENCY', 5, props?.NOTION_CONFIG)
     )
-    const previewTargets = props.posts.filter(
-      post => !post.password || post.password === ''
-    ).slice(0, POST_PREVIEW_MAX_COUNT)
+    const previewTargets = props.posts
+      .filter(post => !post.password || post.password === '')
+      .slice(0, POST_PREVIEW_MAX_COUNT)
     await Promise.all(
       previewTargets.map(post =>
         previewLimit(async () => {
-          post.blockMap = await getPostBlocks(post.id, 'slug', POST_PREVIEW_LINES)
+          post.blockMap = await getPostBlocks(
+            post.id,
+            'slug',
+            POST_PREVIEW_LINES
+          )
         })
       )
     )
@@ -92,8 +112,6 @@ export async function getStaticProps(req) {
     generateRobotsTxt(props)
     // 生成Feed订阅
     await generateRss(props)
-    // 生成
-    generateSitemapXml(props)
     // 检查数据是否需要从algolia删除
     await checkDataFromAlgolia(props)
     if (siteConfig('UUID_REDIRECT', false, props?.NOTION_CONFIG)) {
@@ -119,3 +137,16 @@ export async function getStaticProps(req) {
 }
 
 export default Index
+
+function findAboutPage(pages) {
+  return (
+    pages.find(page => {
+      if (page.type !== 'Page' || page.status !== 'Published') return false
+      const slug = String(page.slug || '')
+        .split('/')
+        .filter(Boolean)
+        .at(-1)
+      return slug?.toLowerCase() === 'about'
+    }) || null
+  )
+}

@@ -3,12 +3,20 @@ import getConfig from 'next/config'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/router'
 import { getQueryParam, getQueryVariable, isBrowser } from '../lib/utils'
+import ContentCollection from './simple/components/ContentCollection'
+import TopicHub from './simple/components/TopicHub'
 
 // 在next.config.js中扫描所有主题
 export const { THEMES = [] } = getConfig()?.publicRuntimeConfig || {}
 const baseLayoutCache = new Map()
 const layoutByThemeCache = new Map()
 let domFixTimer = null
+
+const sharedLayouts = {
+  LayoutNotes: props => <ContentCollection kind='notes' {...props} />,
+  LayoutProjects: props => <ContentCollection kind='projects' {...props} />,
+  LayoutTopicHub: props => <TopicHub {...props} />
+}
 
 const normalizeThemeName = themeValue => {
   if (!themeValue || typeof themeValue !== 'string') return BLOG.THEME
@@ -131,7 +139,9 @@ export const useLayoutByTheme = ({ layoutName, theme }) => {
     () =>
       import(`@/themes/${themeQuery}`).then(componentsSource => {
         const Selected =
-          componentsSource[layoutName] || componentsSource.LayoutSlug
+          componentsSource[layoutName] ||
+          sharedLayouts[layoutName] ||
+          componentsSource.LayoutSlug
         if (!Selected) {
           throw new Error(
             `[theme] Layout "${layoutName}" missing in themes/${themeQuery}`
